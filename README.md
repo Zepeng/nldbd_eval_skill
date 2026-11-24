@@ -6,6 +6,8 @@ gates) and tells any LLM or person how to score a model and report it.
 
 * `validation/` — the harness (frozen paper evaluator, dataset readers, frozen manifests, prediction
   runner, evaluator with gates, report generator, self-check).
+* `validation_cuore/` — CUORE energy-regression packet (protocol in `validation_cuore/SKILL.md`); imports
+  `validation/` and `validation_regression/` read-only and changes none of their files.
 * `examples/` — tiny reference models that exercise the whole pipeline end to end.
 * `runs/`, `results/` — outputs of the worked example.
 * `nersc_upload.sh` — mirrors this folder to `/global/cfs/cdirs/gen0032/foundation_model`.
