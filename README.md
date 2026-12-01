@@ -6,7 +6,8 @@ gates) and tells any LLM or person how to score a model and report it.
 
 * `validation/` — the harness (frozen paper evaluator, dataset readers, frozen manifests, prediction
   runner, evaluator with gates, report generator, self-check).
-* `validation_cuore/` — CUORE energy-regression packet (protocol in `validation_cuore/SKILL.md`); imports
+* `validation_cuore/` — CUORE regression packet with two paths: an amplitude proxy that runs today and energy
+  regression for the future real dataset (protocol in `validation_cuore/SKILL.md`); imports
   `validation/` and `validation_regression/` read-only and changes none of their files.
 * `examples/` — tiny reference models that exercise the whole pipeline end to end.
 * `runs/`, `results/` — outputs of the worked example.
