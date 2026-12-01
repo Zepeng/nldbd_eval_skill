@@ -16,7 +16,7 @@ all three packets.
 |---|---|---|
 | Declaration | `benchmark_amplitude.json`, selected with `NLDBD_CUORE_BENCHMARK` | `benchmark.json` (the default) |
 | Benchmark id | `nldbd-cuore-amplitude-proxy 0.1.0-dev` | `nldbd-cuore-energy-resolution 0.1.0-dev` |
-| Data | derived CUORE pulses in `/global/homes/v/vsharma2/CUORE_amplitude/` on NERSC Perlmutter (built 2026-12-01, section A.2) | the real CUORE-like dataset, **not available yet** |
+| Data | derived CUORE pulses in `/global/cfs/cdirs/gen0032/CUORE_amplitude/` on NERSC (built 2026-12-01, section A.2) | the real CUORE-like dataset, **not available yet** |
 | Target | `amplitudeOF`, an optimal-filter pulse amplitude, in ADC | calibrated energy in keV (field name TBD) |
 | Headline | `residual`: robust relative residual sigma over all clean test pulses (section A.3) | peak resolution: gain-corrected FWHM at a line, or the curve at Q_bb (section B.2) |
 | Gates | none on the headline | signal >= 300 events, sidebands >= 50, fit quality (section B.2) |
@@ -142,12 +142,14 @@ Three exports (no file in the packet changes):
 
 ```bash
 export NLDBD_CUORE_BENCHMARK=$PWD/validation_cuore/benchmark_amplitude.json
-export NLDBD_CUORE_DATA=/global/homes/v/vsharma2/CUORE_amplitude           # NERSC Perlmutter
+export NLDBD_CUORE_DATA=/global/cfs/cdirs/gen0032/CUORE_amplitude          # NERSC
 export NLDBD_REGRESSION_RUNS=$SCRATCH/runs_regression_cuore_amp              # Path A's own runs folder
 ```
 
-Equivalently, `export NLDBD_DATA_ROOT=/global/homes/v/vsharma2` instead of `NLDBD_CUORE_DATA` (the declaration's
-`folder` is `CUORE_amplitude`). Then run section 5. Any Python environment with numpy, scipy, h5py and torch works;
+Use `NLDBD_CUORE_DATA`, not `NLDBD_DATA_ROOT`: the other packets' NERSC data root,
+`/global/cfs/cdirs/gen0032/data/zeronu_benchmark`, does not contain `CUORE_amplitude`.
+
+Then run section 5. Any Python environment with numpy, scipy, h5py and torch works;
 the baseline runs on 2026-12-01 used `/ix/pvenkata/vis224/envs/pyT/bin/python` on Pitt CRC. Example headline line (the `amplitude_gain` baseline, as printed):
 
 ```
@@ -156,7 +158,7 @@ amplitude_gain  cuore: robust relative residual sigma = 0.324 +- 0.010 %; second
 
 ### A.2 Data (prepared outside the skill)
 
-* **Files**: `/global/homes/v/vsharma2/CUORE_amplitude/` on NERSC Perlmutter holds `cuoreTraining_amp.h5`,
+* **Files**: `/global/cfs/cdirs/gen0032/CUORE_amplitude/` on NERSC holds `cuoreTraining_amp.h5`,
   `cuoreTest_amp.h5`, `of_filter.npz` and `build_report.json`. It is an rsync copy of the build folder on Pitt CRC
   (`/vast/pvenkata/vis224/CUORE_amplitude/`). To check a copy: `proxyFilterSha256` in both `.h5` files must equal the
   SHA-256 of `of_filter.npz`. Target field `amplitudeOF` (ADC); `Labels` (0 = clean) in both files; no
