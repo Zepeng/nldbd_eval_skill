@@ -1,6 +1,6 @@
 ---
 name: nldbd-cuore-energy-regression
-description: Reproducible energy-regression evaluation of a pretrained encoder (or any regressor) on CUORE-like bolometer pulses, extending the NLDBD validation harness (validation/, validation_regression/) without modifying it. Frozen split rule (official test file, seeded 90/10 of the train files), clean pulses only everywhere, nested 1/10/100 % label regimes, the frozen regression recipe (probe, full, scratch), peak-resolution headline (gain-corrected FWHM at a calibration line, or the resolution curve at Q_bb) with residual statistics as secondary, and integrity refusals. Use it whenever a model of CUORE-like pulses has to be fine-tuned for energy, scored, compared or reported.
+description: Reproducible energy-regression evaluation of a pretrained encoder (or any regressor) on CUORE-like bolometer pulses, extending the NLDBD validation harness (validation/, validation_regression/) without modifying it. Frozen split rule (official test file, seeded 90/10 of the train files), clean pulses only everywhere, nested 1/10/100 % label regimes, the frozen regression recipe (probe, full, scratch), peak-resolution headline (gain-corrected FWHM at a calibration line, or the resolution curve at Q_bb) with residual statistics as secondary, and integrity refusals. An amplitude-proxy mode (section 10) scores regression of an optimal-filter pulse amplitude (ADC) with a residual headline, for use until the real energy data exists. Use it whenever a model of CUORE-like pulses has to be fine-tuned for energy (or the amplitude proxy), scored, compared or reported.
 ---
 
 # CUORE energy-regression skill, nldbd-cuore-energy-resolution 0.1.0-dev
@@ -13,7 +13,7 @@ all three packets.
 **Status (2026-11-03).** The real CUORE-like dataset is not available yet. Its keV energy field, its calibration
 lines and whether it has a channel field are unknown. They are `null` in `benchmark.json`, and every command refuses
 to run until the fields it needs are filled in (section 7). Everything else is tested on synthetic files in the
-CUORE layout.
+CUORE layout. The amplitude-proxy mode (section 10) runs today on prepared CUORE pulses.
 
 ## 1. Task
 
@@ -148,11 +148,17 @@ validation_cuore/
 ## 10. Amplitude proxy mode (`benchmark_amplitude.json`)
 
 **Purpose.** A proxy for energy regression until the real CUORE-like data exists. The target is a pulse amplitude in
-ADC instead of an energy in keV. Everything else (split rule, clean-only selection, label regimes, recipe, modes,
-integrity refusals) is unchanged. The proxy exercises the pipeline and the pretrained model, not the physics
-resolution.
+ADC instead of an energy in keV. The split rule, clean-only selection, label regimes, recipe, modes and integrity
+refusals are as in sections 4-6. **Override for this mode:** wherever sections 1-9 say keV or energy, read ADC and the
+OF amplitude (`amplitudeOF`). The dataset card of section 2 (stand-in files, missing energy field, no `Labels` in the
+test file) describes the energy-mode files, not the derived proxy files. The proxy exercises the pipeline and the
+pretrained model, not the physics resolution.
 
-**Select it** with three exports (it changes no file in the packet):
+**Select it** with three exports (it changes no file in the packet). Run the exports and every command from the
+nldbd_eval_skill root, or give the benchmark path absolutely
+(`/ihome/pvenkata/vis224/nldbd_eval_skill/validation_cuore/benchmark_amplitude.json`). `NLDBD_EVAL_SKILL_ROOT` (section
+6) is needed only while this folder is standalone, and is unnecessary once it is merged (section 8). The interpreter
+used for the runs below is `/ix/pvenkata/vis224/envs/pyT/bin/python` (written as `python`).
 
 ```bash
 export NLDBD_CUORE_BENCHMARK=$PWD/validation_cuore/benchmark_amplitude.json
@@ -161,12 +167,21 @@ export NLDBD_REGRESSION_RUNS=/vast/pvenkata/vis224/runs_regression_cuore_amp   #
 python -m validation_cuore.baselines --label-fraction 0.1
 ```
 
+The fine-tune and evaluate loop is the one in section 6, with the same commands and these exports set. Example
+headline line (the `amplitude_gain` baseline, as printed):
+
+```
+amplitude_gain  cuore: robust relative residual sigma = 0.324 +- 0.010 %; secondary: RMSE 37.49 ADC (floor 7025.1), rel. sigma 0.324 %
+```
+
 **Fields.** `fields.energy_keV` is `amplitudeOF` and `target_units` is `"ADC"`. The test file's `Labels` field is the
-clean flag (0 = clean). There is no channel field. The units appear in the headline line and in `metrics.json` (`target_units`); metric keys keep their `_keV` names even though the values are in ADC.
+clean flag (0 = clean). There is no channel field. The units appear in the headline line and in `metrics.json` (`target_units`).
+Metric keys keep their `_keV` names even though the values are in ADC.
 
 **Labels are prepared outside the skill.** The derived data live in `/vast/pvenkata/vis224/CUORE_amplitude/`
 (`cuoreTraining_amp.h5`, `cuoreTest_amp.h5`, `of_filter.npz`, `build_report.json`). They were built from the stand-in
-files by `nldbd-fm/scripts/make_cuore_amplitude_proxy.py` (nldbd-fm commits d017419, filter; 1e1ce31, builder):
+files by `scripts/make_cuore_amplitude_proxy.py` in the nldbd-fm checkout (nldbd-fm commits d017419, filter; 1e1ce31,
+builder). Run the build from that checkout:
 
 ```bash
 python scripts/make_cuore_amplitude_proxy.py --src /vast/pvenkata/vis224/CUORE \
@@ -184,10 +199,11 @@ python scripts/make_cuore_amplitude_proxy.py --src /vast/pvenkata/vis224/CUORE \
   500 pileup). The skill's split rule is unchanged: test = the test file; train/validation = the seeded 90/10 split of
   the training file.
 
-**Why the headline is a residual and not a peak width.** With OF labels the apparent peaks at about 10,200 and
-28,400 ADC are clusters of several narrow peaks (0.08-0.3 % wide). They are most likely the same gamma lines in
-channels with different gains, and there is no channel field to confirm it. No single peak has enough pulses for the
-peak-fit gates, so a peak width would not be reportable.
+**Why the headline is a residual and not a peak width.** Measured on the derived training file's clean
+pulses, the apparent peaks at about 10,200 and 28,400 ADC are clusters of several narrow sub-peaks (0.08-0.3 % wide).
+They are most likely the same gamma lines in channels with different gains, and there is no channel field to confirm
+it. No single sub-peak has more than about 120 clean training pulses, below the 300-event signal gate, so a peak
+width would not be reportable.
 
 **How to read it.**
 
@@ -210,6 +226,6 @@ pulses; lower is better):
 
 * The headline's statistical uncertainty on the test split is about 3 % of its value (1.166/sqrt(1500)).
 * The 1 % label regime has about 32 labels (3,500 clean pulses x 0.9 x 0.01).
-* It is agreement with the OF amplitude, not resolution. The OF label has its own error, and a model cannot be
-  scored below it.
+* It is agreement with the OF amplitude, not resolution. The OF label has its own error. That error sets no floor on
+  the metric (`reference` scores 0), but it limits how physically meaningful very small values are.
 * Do not mix results from `benchmark_amplitude.json` with results from `benchmark.json`.
