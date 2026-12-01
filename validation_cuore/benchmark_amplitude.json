@@ -1,0 +1,102 @@
+{
+  "name": "nldbd-cuore-amplitude-proxy",
+  "version": "0.1.0-dev",
+  "description": "Amplitude-proxy regression on real CUORE pulses: a model predicts each clean pulse's optimal-filter amplitude (ADC, field amplitudeOF) from the amplitude-normalised waveform; the head also sees log(scale). Scored by the robust relative residual sigma of (prediction - reference) / reference (headline, a plain regression metric) beside RMSE and the constant-prediction floor.",
+  "regression_packet": "nldbd-energy-resolution 1.0.0-dev (validation_regression/): peak fit, local gain, resolution curve, Regressor head and helpers imported read-only",
+  "classification_packet": "nldbd-energy-matched-auc v1.2 (validation/): labeled_subset_positions, fm_contract.md, load_module, Head.pool imported read-only",
+  "status_note": "Labels prepared outside the skill by nldbd-fm/scripts/make_cuore_amplitude_proxy.py --n-move 1000 (provenance in the file attrs and build_report.json). Keys named *_keV in outputs hold ADC here (datasets.cuore.target_units); strings use the unit. The headline is agreement with the optimal-filter amplitude, not energy resolution.",
+  "label_regimes": {
+    "seed": 42,
+    "fractions": [
+      0.01,
+      0.1,
+      1.0
+    ],
+    "subset": "validation.freeze_splits.labeled_subset_positions over the CUORE regression train table (clean pulses only)"
+  },
+  "gates": {
+    "min_signal_events": 300,
+    "max_chi2_ndf": 3.0,
+    "max_centroid_offset_fwhm": 3.0,
+    "min_window_half_width_sigma": 4.0,
+    "max_local_gain_deviation": 0.2,
+    "note": "copied unchanged from validation_regression/benchmark.json (2026-10-25 values); review once the real CUORE-like test split size and line statistics are known"
+  },
+  "datasets": {
+    "cuore": {
+      "title": "CUORE-like bolometer pulses",
+      "folder": "CUORE",
+      "target_units": "ADC",
+      "files": {
+        "train": [
+          "cuoreTraining_amp*.h5"
+        ],
+        "test": [
+          "cuoreTest_amp*.h5"
+        ],
+        "note": "glob patterns under the data folder; matching files are sorted lexicographically and concatenated (MJD convention)"
+      },
+      "fields": {
+        "waveform": "Waveform",
+        "event_id": "eventId",
+        "offset": "normalizationOffset",
+        "scale": "normalizationScale",
+        "clean": "Labels",
+        "energy_keV": "amplitudeOF",
+        "channel": null,
+        "note": "HDF5 dataset names. energy_keV (here the optimal-filter amplitude in ADC, target_units; read as float64) is required. clean is the pulse-quality label; clean_value marks a clean pulse. channel is optional: when set, `channels` must list every channel id and the head gets a per-channel offset c[channel] (never an encoder input)."
+      },
+      "clean_value": 0,
+      "channels": null,
+      "selection": "clean pulses only, in every split, for training, selection, pretraining and the test metric (user 2026-11-03); pileup pulses are never used",
+      "preprocessing": {
+        "baseline_samples": 2500,
+        "normalization": "file",
+        "options": {
+          "file": "x = (Waveform - offset) / scale with the file's stored offset (mean of the first baseline_samples samples) and scale (max raw value - offset), the data provider's normalizationEquation",
+          "max_abs": "x = (Waveform - mean of the first baseline_samples samples) / max |.| (the MJD reader convention); scale = that max"
+        },
+        "losslessness": "exp(log_scale) * x = Waveform - offset exactly (tested), so view + scale carries the full amplitude"
+      },
+      "split": {
+        "test": "every row of the test files, in file order, clean pulses kept",
+        "train_validation": "rows of the train files concatenated (all pulses, before the clean selection); np.random.default_rng(seed).permutation(N); first round(validation_fraction * N) = validation, rest = train; clean pulses kept inside each split. Split membership therefore does not depend on the clean label.",
+        "seed": 42,
+        "validation_fraction": 0.1
+      },
+      "event_id": "CUORE::<file name>::row=<row>::id=<stored event id>",
+      "model_input": "float32 [B, 1, n_samples] amplitude-normalised waveform (preprocessing above); the head alone receives log_scale and the channel index",
+      "forbidden_inputs": [
+        "energy field",
+        "clean/pileup label",
+        "pulseFinder/* (pulse counts and times are pileup proxies)",
+        "event id",
+        "channel",
+        "normalization offset/scale/maximum (the scale reaches the head only as log_scale)"
+      ],
+      "q_bb_keV": 2527.515,
+      "q_bb_note": "130Te Q-value; used only when headline.kind = curve",
+      "peak_model": null,
+      "peak_model_options": [
+        "gauss",
+        "gauss_step",
+        "gauss_tail_step"
+      ],
+      "window_sigma": null,
+      "min_window_keV": null,
+      "lines": null,
+      "lines_format": "[{\"name\": str, \"keV\": float, \"sigma_ref_keV\": float (resolution of the reference energy at the line), \"role\": \"headline\" | \"curve\" | \"secondary\"}]",
+      "known_lines_keV": null,
+      "known_lines_note": "every line that may fall inside a fit window (fitted as neighbour components); the `lines` entries are scored",
+      "headline": {
+        "kind": "residual"
+      },
+      "headline_options": {
+        "line": "{\"kind\": \"line\", \"line\": <name of the role-headline line>}: gain-corrected FWHM (keV) and sigma/E at that line",
+        "curve": "{\"kind\": \"curve\", \"at_keV\": 2527.515, \"min_lines\": 4, \"min_high_keV\": <float>}: FWHM(E) = sqrt(a + b E + c E^2) through the reportable role-curve lines, evaluated at at_keV; needs >= min_lines lines and one at or above min_high_keV",
+        "residual": "{\"kind\": \"residual\"}: robust relative residual sigma of (prediction - reference) / reference over all clean test events (secondary['relative_residual_sigma']); needs no lines or peak model"
+      },
+      "secondary": "residual statistics over all clean test events: RMSE (target_units) beside the constant-prediction floor, robust sigma of (E_pred - E_ref) / E_ref, median bias (keV), residual FWHM (2.3548 x 1.4826 x MAD, keV), Pearson r"
+    }
+  }
+}

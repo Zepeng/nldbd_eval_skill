@@ -37,6 +37,11 @@ def load_recipe() -> dict:
     return json.loads((HERE / "recipe.json").read_text())
 
 
+def target_units(spec: dict) -> str:
+    """Unit of the regression target (``fields.energy_keV``): keV for the energy profile, e.g. ADC for the amplitude proxy."""
+    return spec.get("target_units", "keV")
+
+
 def _get(spec: dict, dotted: str):
     v = spec
     for k in dotted.split("."):
@@ -46,10 +51,12 @@ def _get(spec: dict, dotted: str):
 
 def missing(spec: dict, step: str) -> list[str]:
     """Dotted names of the fields ``step`` needs that are null or empty."""
-    out = [k for k in NEEDS[step] if _get(spec, k) in (None, [], "")]
+    residual = step == "score" and isinstance(spec.get("headline"), dict) and spec["headline"].get("kind") == "residual"
+    needs = ("headline",) if residual else NEEDS[step]      # a residual headline needs no peak fit, lines or windows
+    out = [k for k in needs if _get(spec, k) in (None, [], "")]
     if step == "table" and spec["fields"].get("channel") and not spec.get("channels"):
         out.append("channels (fields.channel is set)")
-    if step == "score" and not out:
+    if step == "score" and not out and not residual:
         roles = {ln.get("role") for ln in spec["lines"]}
         kind = spec["headline"].get("kind")
         if kind == "line":
@@ -63,7 +70,7 @@ def missing(spec: dict, step: str) -> list[str]:
             if "curve" not in roles:
                 out.append("lines[] with role 'curve'")
         else:
-            out.append("headline.kind ('line' or 'curve')")
+            out.append("headline.kind ('line', 'curve' or 'residual')")
     return out
 
 

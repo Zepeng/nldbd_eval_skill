@@ -38,7 +38,7 @@ def pulse(t, t0, tau_r=20.0, tau_d=300.0):
     return p / p.max()
 
 
-def write_file(path, n, rng, start_id, pileup_fraction=0.3):
+def write_file(path, n, rng, start_id, pileup_fraction=0.3, amplitude=False):
     t = np.arange(N_SAMPLES, dtype=np.float64)
     e_true, e_ref = energies(n, rng)
     ch = np.array(CHANNELS)[rng.integers(0, len(CHANNELS), n)]
@@ -58,9 +58,13 @@ def write_file(path, n, rng, start_id, pileup_fraction=0.3):
         f.create_dataset("Labels", data=lab)
         f.create_dataset("normalizationOffset", data=off); f.create_dataset("normalizationMaximum", data=mx)
         f.create_dataset("normalizationScale", data=mx - off)
-        f.create_dataset("energyKeV", data=e_ref); f.create_dataset("channel", data=ch)
+        if amplitude:   # amplitude proxy: regression target is the OF amplitude in ADC, no channel field
+            f.create_dataset("amplitudeOF", data=np.array([GAINS[c] for c in ch]) * e_ref)
+        else:
+            f.create_dataset("energyKeV", data=e_ref); f.create_dataset("channel", data=ch)
         f.create_dataset("pulseFinder/nPulses", data=1 + lab)   # a label proxy that must never be read
-    return {"w": w, "off": off[:, 0], "scale": (mx - off)[:, 0], "label": lab, "energy": e_ref, "channel": ch}
+    target = np.array([GAINS[c] for c in ch]) * e_ref if amplitude else e_ref
+    return {"w": w, "off": off[:, 0], "scale": (mx - off)[:, 0], "label": lab, "energy": target, "channel": ch}
 
 
 def filled_benchmark(headline="line", channel=True):
@@ -90,5 +94,26 @@ def make_dataset(root: Path, n_train=(700, 600), n_test=500, seed=0, **kw):
         raw[f"synthTrain_{k}.h5"] = write_file(root / f"synthTrain_{k}.h5", n, rng, sid); sid += n
     raw["synthTest.h5"] = write_file(root / "synthTest.h5", n_test, rng, 100000)
     b = filled_benchmark(**kw)
+    path = root / "benchmark.json"; path.write_text(json.dumps(b, indent=2))
+    return b, path, raw
+
+
+def amplitude_benchmark():
+    """benchmark_amplitude.json with the synthetic file patterns: residual headline, target amplitudeOF in ADC."""
+    b = copy.deepcopy(load_benchmark(HERE / "benchmark_amplitude.json"))
+    s = b["datasets"]["cuore"]
+    s["files"] = {"train": ["synthTrain_*.h5"], "test": ["synthTest.h5"]}
+    s["preprocessing"]["baseline_samples"] = BASELINE
+    return b
+
+
+def make_amplitude_dataset(root: Path, n_train=(700, 600), n_test=500, seed=0):
+    """Like make_dataset, but the files carry ``amplitudeOF`` (ADC) instead of ``energyKeV``/``channel``."""
+    rng = np.random.default_rng(seed); root.mkdir(parents=True, exist_ok=True); raw = {}
+    sid = 0
+    for k, n in enumerate(n_train):
+        raw[f"synthTrain_{k}.h5"] = write_file(root / f"synthTrain_{k}.h5", n, rng, sid, amplitude=True); sid += n
+    raw["synthTest.h5"] = write_file(root / "synthTest.h5", n_test, rng, 100000, amplitude=True)
+    b = amplitude_benchmark()
     path = root / "benchmark.json"; path.write_text(json.dumps(b, indent=2))
     return b, path, raw

@@ -65,10 +65,12 @@ def evaluate(split, pred_file, training_ids, model=None, view=None, benchmark=No
 
 
 def headline_line(m):
-    h = m["headline"]; s = m["secondary"]
-    sec = f"; secondary: RMSE {s['rmse_keV']:.2f} keV (floor {s['rmse_constant_floor_keV']:.1f}), rel. sigma {100 * s['relative_residual_sigma']:.3f} %"
+    h = m["headline"]; s = m["secondary"]; u = m.get("target_units", "keV")
+    sec = f"; secondary: RMSE {s['rmse_keV']:.2f} {u} (floor {s['rmse_constant_floor_keV']:.1f}), rel. sigma {100 * s['relative_residual_sigma']:.3f} %"
     if not h.get("reportable") or h.get("value") is None:
         return f"{DATASET}: {h['name']} not reportable {h.get('reasons', '')}{sec}"
+    if h.get("kind") == "residual":
+        return f"{DATASET}: {h['name']} = {100 * h['value']:.3f} +- {100 * h['err']:.3f} %{sec}"
     return f"{DATASET}: {h['name']} = {h['value']:.3f} +- {h['err']:.3f}{sec}"
 
 
