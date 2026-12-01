@@ -16,7 +16,7 @@ all three packets.
 |---|---|---|
 | Declaration | `benchmark_amplitude.json`, selected with `NLDBD_CUORE_BENCHMARK` | `benchmark.json` (the default) |
 | Benchmark id | `nldbd-cuore-amplitude-proxy 0.1.0-dev` | `nldbd-cuore-energy-resolution 0.1.0-dev` |
-| Data | derived CUORE pulses in `/vast/pvenkata/vis224/CUORE_amplitude/` (built 2026-12-01, section A.2) | the real CUORE-like dataset, **not available yet** |
+| Data | derived CUORE pulses in `/global/homes/v/vsharma2/CUORE_amplitude/` on NERSC Perlmutter (built 2026-12-01, section A.2) | the real CUORE-like dataset, **not available yet** |
 | Target | `amplitudeOF`, an optimal-filter pulse amplitude, in ADC | calibrated energy in keV (field name TBD) |
 | Headline | `residual`: robust relative residual sigma over all clean test pulses (section A.3) | peak resolution: gain-corrected FWHM at a line, or the curve at Q_bb (section B.2) |
 | Gates | none on the headline | signal >= 300 events, sidebands >= 50, fit quality (section B.2) |
@@ -142,12 +142,13 @@ Three exports (no file in the packet changes):
 
 ```bash
 export NLDBD_CUORE_BENCHMARK=$PWD/validation_cuore/benchmark_amplitude.json
-export NLDBD_CUORE_DATA=/vast/pvenkata/vis224/CUORE_amplitude
-export NLDBD_REGRESSION_RUNS=/vast/pvenkata/vis224/runs_regression_cuore_amp   # Path A's own runs folder
+export NLDBD_CUORE_DATA=/global/homes/v/vsharma2/CUORE_amplitude           # NERSC Perlmutter
+export NLDBD_REGRESSION_RUNS=$SCRATCH/runs_regression_cuore_amp              # Path A's own runs folder
 ```
 
-Then run section 5. Any Python environment with numpy, scipy, h5py and torch works; the runs on 2026-12-01 used
-`/ix/pvenkata/vis224/envs/pyT/bin/python`. Example headline line (the `amplitude_gain` baseline, as printed):
+Equivalently, `export NLDBD_DATA_ROOT=/global/homes/v/vsharma2` instead of `NLDBD_CUORE_DATA` (the declaration's
+`folder` is `CUORE_amplitude`). Then run section 5. Any Python environment with numpy, scipy, h5py and torch works;
+the baseline runs on 2026-12-01 used `/ix/pvenkata/vis224/envs/pyT/bin/python` on Pitt CRC. Example headline line (the `amplitude_gain` baseline, as printed):
 
 ```
 amplitude_gain  cuore: robust relative residual sigma = 0.324 +- 0.010 %; secondary: RMSE 37.49 ADC (floor 7025.1), rel. sigma 0.324 %
@@ -155,10 +156,12 @@ amplitude_gain  cuore: robust relative residual sigma = 0.324 +- 0.010 %; second
 
 ### A.2 Data (prepared outside the skill)
 
-* **Files**: `/vast/pvenkata/vis224/CUORE_amplitude/` holds `cuoreTraining_amp.h5`, `cuoreTest_amp.h5`,
-  `of_filter.npz` and `build_report.json`. Target field `amplitudeOF` (ADC); `Labels` (0 = clean) in both files; no
+* **Files**: `/global/homes/v/vsharma2/CUORE_amplitude/` on NERSC Perlmutter holds `cuoreTraining_amp.h5`,
+  `cuoreTest_amp.h5`, `of_filter.npz` and `build_report.json`. It is an rsync copy of the build folder on Pitt CRC
+  (`/vast/pvenkata/vis224/CUORE_amplitude/`). To check a copy: `proxyFilterSha256` in both `.h5` files must equal the
+  SHA-256 of `of_filter.npz`. Target field `amplitudeOF` (ADC); `Labels` (0 = clean) in both files; no
   channel field.
-* **Build** (already done; rebuilding is optional and reproduces the labels bit for bit): from the CUORE stand-in files (`/vast/pvenkata/vis224/CUORE/cuoreTraining.h5`, 9,000 rows, and
+* **Build** (done on Pitt CRC; rebuilding is optional and reproduces the labels bit for bit): from the CUORE stand-in files (`/vast/pvenkata/vis224/CUORE/cuoreTraining.h5`, 9,000 rows, and
   `cuoreTest.h5`, 1,000 rows) by `scripts/make_cuore_amplitude_proxy.py` in the nldbd-fm checkout (nldbd-fm commits
   d017419, filter; d50d7bd, builder; branch `contrastive`; the earlier builder commits 6e7a4cc and 1e1ce31 are
   superseded). The builder needs the nldbd-fm package installed (`pip install -e .` in that checkout). Run from that
@@ -180,8 +183,8 @@ amplitude_gain  cuore: robust relative residual sigma = 0.324 +- 0.010 %; second
   8,000 rows (3,500 clean, 4,500 pileup). Derived test file: 2,000 rows (1,500 clean = 500 original + 1,000 moved,
   500 pileup). The split rule of section 1 is unchanged: test = the test file; train/validation = the seeded 90/10
   split of the training file.
-* **Important: pretraining contamination.** The original `/vast/pvenkata/vis224/CUORE/cuoreTraining.h5` still
-  contains 1,000 of this path's 1,500 clean test pulses (they were moved into `cuoreTest_amp.h5`). Pretrain only on
+* **Important: pretraining contamination.** The original stand-in `cuoreTraining.h5` (Pitt CRC
+  `/vast/pvenkata/vis224/CUORE/`, or any copy of it) still contains 1,000 of this path's 1,500 clean test pulses (they were moved into `cuoreTest_amp.h5`). Pretrain only on
   clean rows of `cuoreTraining_amp.h5`, never on the original training file, and always pass `--pretraining-ids`
   listing the pulses actually used (section 5, step 2), so that I3 checks them. I2 cannot catch this, because event ids are
   file-qualified.
@@ -207,7 +210,7 @@ secondary statistics for scale errors.
 
 ### A.5 Baselines
 
-`baselines --label-fraction 0.1`, run 2026-12-01; test split, 1,500 clean pulses; lower is better:
+`baselines --label-fraction 0.1`, run 2026-12-01 on the Pitt CRC copy of the same files; test split, 1,500 clean pulses; lower is better:
 
 | baseline | robust relative residual sigma | RMSE (floor 7025.1 ADC) |
 |---|---|---|
@@ -268,7 +271,7 @@ lists the keys each headline kind needs. To try a filled-in copy without editing
 
 Then bump `version` (e.g. 0.1.0-dev -> 0.1.0). Results from different versions are never mixed.
 
-The current file patterns point at the CUORE stand-in files (`/vast/pvenkata/vis224/CUORE`: `cuoreTraining.h5`, 9,000
+The current file patterns point at the CUORE stand-in files (Pitt CRC `/vast/pvenkata/vis224/CUORE`: `cuoreTraining.h5`, 9,000
 rows; `cuoreTest.h5`, 1,000 rows). They have no energy field and their test file has no `Labels`, so nothing beyond
 the input checks runs on them in Path B.
 
