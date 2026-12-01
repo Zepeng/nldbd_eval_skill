@@ -25,7 +25,7 @@
   "datasets": {
     "cuore": {
       "title": "CUORE-like bolometer pulses",
-      "folder": "CUORE",
+      "folder": "CUORE_amplitude",
       "target_units": "ADC",
       "files": {
         "train": [

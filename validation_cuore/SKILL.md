@@ -50,7 +50,9 @@ to it. Nothing beyond the input checks runs on them.
     (130Te Q_bb = 2527.5 keV). It needs at least `min_lines` lines, one of them at or above `min_high_keV`.
   * `residual` (amplitude-proxy mode only, section 10): no peak fit. The headline is the robust relative residual
     sigma, 1.4826 x MAD of (pred - ref)/ref over all clean test pulses, with err = 1.166 x value / sqrt(N). It is not
-    reportable if any prediction is non-finite.
+    reportable if any prediction is non-finite (then the headline `value` and `err` are `None`; the number stays in
+    `secondary`). The spread is median-centred, so a constant gain error (pred = k x ref) scores 0: check
+    `median_bias_keV` and the RMSE in the secondary statistics for scale errors.
 * **Reportability gates** (`benchmark.json["gates"]`, copied from validation_regression): signal >= 300 events, fit
   converged, chi2/ndf < 3, |centroid - line| < 3 FWHM, local gain within 1 ± 0.2, and >= 50 events in each sideband.
   A failed gate makes the line "not reportable". It is never filled in with another value.
@@ -142,7 +144,7 @@ validation_cuore/
   evaluate.py      I1-I3 refusals + score -> metrics.json
   finetune.py      probe / full / scratch under the recipe -> predictions, metrics
   baselines.py     reference, constant, amplitude x gain
-  tests/           synthetic CUORE-layout files, tiny FM module, 29 tests (config, views, metric, integrity, smoke)
+  tests/           synthetic CUORE-layout files, tiny FM module, 35 tests (config, views, metric, integrity, smoke)
 ```
 
 ## 10. Amplitude proxy mode (`benchmark_amplitude.json`)
@@ -180,8 +182,8 @@ Metric keys keep their `_keV` names even though the values are in ADC.
 
 **Labels are prepared outside the skill.** The derived data live in `/vast/pvenkata/vis224/CUORE_amplitude/`
 (`cuoreTraining_amp.h5`, `cuoreTest_amp.h5`, `of_filter.npz`, `build_report.json`). They were built from the stand-in
-files by `scripts/make_cuore_amplitude_proxy.py` in the nldbd-fm checkout (nldbd-fm commits d017419, filter; 1e1ce31,
-builder). Run the build from that checkout:
+files by `scripts/make_cuore_amplitude_proxy.py` in the nldbd-fm checkout (nldbd-fm commits d017419, filter; d50d7bd, builder; the earlier builder commits 6e7a4cc and 1e1ce31 are superseded).
+Run the build from that checkout:
 
 ```bash
 python scripts/make_cuore_amplitude_proxy.py --src /vast/pvenkata/vis224/CUORE \
@@ -191,8 +193,16 @@ python scripts/make_cuore_amplitude_proxy.py --src /vast/pvenkata/vis224/CUORE \
 * `amplitudeOF` is a frequency-domain optimal filter amplitude. The template and the noise PSD come from the derived
   training file's clean pulses only. The delay search is +-25 samples. Also stored: `ofDelay`, `ofChi2`, `sourceFile`,
   `sourceRow`.
-* Provenance attributes: `proxySourceSha256`, `proxyGitCommit`, `proxyNMove`, `proxySeed`, `proxyMaxShift`.
-  `build_report.json` has the build statistics.
+* Provenance attributes: `proxySourceSha256`, `proxyGitCommit`, `proxyNMove`, `proxySeed`, `proxyMaxShift`, and
+  `proxyFilterFile` / `proxyFilterSha256` (the file name and SHA-256 of the `of_filter.npz` that produced the labels,
+  on both derived files). `build_report.json` has the build statistics.
+* **Important: pretraining contamination.** The original `/vast/pvenkata/vis224/CUORE/cuoreTraining.h5` still
+  contains 1,000 of this mode's 1,500 clean test pulses (they were moved into `cuoreTest_amp.h5`). Pretrain only on
+  clean rows of `cuoreTraining_amp.h5`, never on the original training file, and always pass `--pretraining-ids` with
+  ids from `get_view().table("train")` / `table("validation")` (the proxy declaration selected), so that I3 checks
+  them. I2 cannot catch this, because event ids are file-qualified.
+* **Keep the derived files out of the energy data folder.** The energy profile's `cuoreTraining*.h5` glob also
+  matches `cuoreTraining_amp.h5`.
 * **The 1,000-pulse move.** The stand-in test file has only 500 clean pulses, too few for a useful headline error. The
   builder moved 1,000 clean pulses (seed 42, uniform) from the training file to the test file. Derived training file:
   8,000 rows (3,500 clean, 4,500 pileup). Derived test file: 2,000 rows (1,500 clean = 500 original + 1,000 moved,
@@ -200,16 +210,28 @@ python scripts/make_cuore_amplitude_proxy.py --src /vast/pvenkata/vis224/CUORE \
   the training file.
 
 **Why the headline is a residual and not a peak width.** Measured on the derived training file's clean
-pulses, the apparent peaks at about 10,200 and 28,400 ADC are clusters of several narrow sub-peaks (0.08-0.3 % wide).
-They are most likely the same gamma lines in channels with different gains, and there is no channel field to confirm
-it. No single sub-peak has more than about 120 clean training pulses, below the 300-event signal gate, so a peak
-width would not be reportable.
+pulses, the apparent peaks at about 10,200 and 28,400 ADC are clusters of several narrow sub-peaks. They are most
+likely the same gamma lines in channels with different gains, and there is no channel field to confirm it. Measured on
+the derived training file's clean pulses (3,500; count within +-60 ADC of the centre, robust sigma = 1.4826 x MAD):
+
+| peak (ADC) | clean pulses within +-60 ADC | robust sigma (%) |
+|---|---|---|
+| 6,467 | 167 | 0.273 |
+| 10,070 | 137 | 0.170 |
+| 10,700 | 102 | 0.225 |
+| 28,405 | 88 | 0.094 |
+| 29,118 | 31 | 0.126 |
+
+The largest count is 167, below the 300-event signal gate, so a peak width would not be reportable.
 
 **How to read it.**
 
 * `reference` (the label itself) scores 0: the ceiling.
-* `amplitude_gain` (amplitude x gain from `log_scale`, max - baseline) is the floor a model must beat. On the derived
-  training file it matches the OF label to 0.474 % robust relative spread.
+* `amplitude_gain` (amplitude x gain from `log_scale`, max - baseline) is the floor a model must beat. Its raw
+  form (max - baseline, gain 1, unfitted) matches the OF label to 0.474 % on the training file. The fitted
+  amplitude x gain baseline scores 0.324 % on the test split.
+* The robust spread is median-centred, so a constant gain error (pred = k x ref) scores 0. Check `median_bias_keV`
+  and the RMSE in the secondary statistics for scale errors.
 * `full - scratch` is what pretraining buys. `probe` is representation quality.
 * The number measures agreement with the OF amplitude, not resolution.
 

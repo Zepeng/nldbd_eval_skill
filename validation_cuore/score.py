@@ -57,9 +57,10 @@ def score(e_pred, table, benchmark):
         out["secondary"] = residual_stats(e_pred, e_ref); sec = out["secondary"]; n = sec["n"]
         value = sec["relative_residual_sigma"]; k = out["n_nonfinite"]
         reasons = ([f"{k} non-finite predictions"] if k else []) + ([] if n else ["no finite predictions with a positive reference"])
-        out["headline"] = {"name": "robust relative residual sigma", "kind": "residual", "value": value,
-                           "err": 1.166 * value / math.sqrt(n) if n else None, "n": n, "reportable": k == 0 and n > 0,
-                           "reasons": reasons}
+        ok = k == 0 and n > 0   # not reportable: no headline number (it stays in `secondary`)
+        out["headline"] = {"name": "robust relative residual sigma", "kind": "residual",
+                           "value": value if ok else None, "err": 1.166 * value / math.sqrt(n) if ok else None,
+                           "n": n, "reportable": ok, "reasons": reasons}
         return out
     if h["kind"] == "line":
         r = out["lines"][h["line"]]; ok = bool(r["reportable"])

@@ -69,8 +69,13 @@ def test_residual_nonfinite_not_reportable(amp_env, tmp_path):
     def with_nan(e):
         e = e.copy(); e[3] = np.nan
         return e
-    h = _evaluate(tmp_path, with_nan)["headline"]
+    m = _evaluate(tmp_path, with_nan)
+    h = m["headline"]
     assert h["reportable"] is False and any("non-finite" in r for r in h["reasons"])
+    assert h["value"] is None and h["err"] is None
+    s = headline_line(m)
+    assert "not reportable" in s and f"{h['name']} =" not in s
+    assert s.split("; secondary:")[0].count("%") == 0  # no %-formatted headline value
 
 
 def test_units_in_strings(amp_env, tmp_path):
