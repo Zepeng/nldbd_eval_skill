@@ -48,6 +48,9 @@ to it. Nothing beyond the input checks runs on them.
   * `line`: the gain-corrected FWHM (keV) and sigma/E at the role-`headline` line;
   * `curve`: FWHM(E) = sqrt(a + bE + cE^2) through the reportable role-`curve` lines, evaluated at `at_keV`
     (130Te Q_bb = 2527.5 keV). It needs at least `min_lines` lines, one of them at or above `min_high_keV`.
+  * `residual` (amplitude-proxy mode only, section 10): no peak fit. The headline is the robust relative residual
+    sigma, 1.4826 x MAD of (pred - ref)/ref over all clean test pulses, with err = 1.166 x value / sqrt(N). It is not
+    reportable if any prediction is non-finite.
 * **Reportability gates** (`benchmark.json["gates"]`, copied from validation_regression): signal >= 300 events, fit
   converged, chi2/ndf < 3, |centroid - line| < 3 FWHM, local gain within 1 ± 0.2, and >= 50 events in each sideband.
   A failed gate makes the line "not reportable". It is never filled in with another value.
@@ -131,6 +134,7 @@ this file as `~/.claude/skills/nldbd-cuore-regression/SKILL.md`.
 validation_cuore/
   SKILL.md         this protocol
   benchmark.json   declaration: files, fields, split, preprocessing, lines, headline, gates (null = TBD)
+  benchmark_amplitude.json  amplitude-proxy declaration (residual headline, target amplitudeOF, ADC); select with NLDBD_CUORE_BENCHMARK
   recipe.json      frozen regression recipe (validation_regression's + cuore selection entry)
   config.py        loads the declaration (NLDBD_CUORE_BENCHMARK overrides); require() refuses incomplete steps
   views.py         CUOREReader (reader contract) + CUORERegression (iter_regression with log_scale, detector)
@@ -140,3 +144,72 @@ validation_cuore/
   baselines.py     reference, constant, amplitude x gain
   tests/           synthetic CUORE-layout files, tiny FM module, 29 tests (config, views, metric, integrity, smoke)
 ```
+
+## 10. Amplitude proxy mode (`benchmark_amplitude.json`)
+
+**Purpose.** A proxy for energy regression until the real CUORE-like data exists. The target is a pulse amplitude in
+ADC instead of an energy in keV. Everything else (split rule, clean-only selection, label regimes, recipe, modes,
+integrity refusals) is unchanged. The proxy exercises the pipeline and the pretrained model, not the physics
+resolution.
+
+**Select it** with three exports (it changes no file in the packet):
+
+```bash
+export NLDBD_CUORE_BENCHMARK=$PWD/validation_cuore/benchmark_amplitude.json
+export NLDBD_CUORE_DATA=/vast/pvenkata/vis224/CUORE_amplitude
+export NLDBD_REGRESSION_RUNS=/vast/pvenkata/vis224/runs_regression_cuore_amp   # outside the repo
+python -m validation_cuore.baselines --label-fraction 0.1
+```
+
+**Fields.** `fields.energy_keV` is `amplitudeOF` and `target_units` is `"ADC"`. The test file's `Labels` field is the
+clean flag (0 = clean). There is no channel field. The units appear in the headline line and in `metrics.json` (`target_units`); metric keys keep their `_keV` names even though the values are in ADC.
+
+**Labels are prepared outside the skill.** The derived data live in `/vast/pvenkata/vis224/CUORE_amplitude/`
+(`cuoreTraining_amp.h5`, `cuoreTest_amp.h5`, `of_filter.npz`, `build_report.json`). They were built from the stand-in
+files by `nldbd-fm/scripts/make_cuore_amplitude_proxy.py` (nldbd-fm commits d017419, filter; 1e1ce31, builder):
+
+```bash
+python scripts/make_cuore_amplitude_proxy.py --src /vast/pvenkata/vis224/CUORE \
+    --out /vast/pvenkata/vis224/CUORE_amplitude --n-move 1000
+```
+
+* `amplitudeOF` is a frequency-domain optimal filter amplitude. The template and the noise PSD come from the derived
+  training file's clean pulses only. The delay search is +-25 samples. Also stored: `ofDelay`, `ofChi2`, `sourceFile`,
+  `sourceRow`.
+* Provenance attributes: `proxySourceSha256`, `proxyGitCommit`, `proxyNMove`, `proxySeed`, `proxyMaxShift`.
+  `build_report.json` has the build statistics.
+* **The 1,000-pulse move.** The stand-in test file has only 500 clean pulses, too few for a useful headline error. The
+  builder moved 1,000 clean pulses (seed 42, uniform) from the training file to the test file. Derived training file:
+  8,000 rows (3,500 clean, 4,500 pileup). Derived test file: 2,000 rows (1,500 clean = 500 original + 1,000 moved,
+  500 pileup). The skill's split rule is unchanged: test = the test file; train/validation = the seeded 90/10 split of
+  the training file.
+
+**Why the headline is a residual and not a peak width.** With OF labels the apparent peaks at about 10,200 and
+28,400 ADC are clusters of several narrow peaks (0.08-0.3 % wide). They are most likely the same gamma lines in
+channels with different gains, and there is no channel field to confirm it. No single peak has enough pulses for the
+peak-fit gates, so a peak width would not be reportable.
+
+**How to read it.**
+
+* `reference` (the label itself) scores 0: the ceiling.
+* `amplitude_gain` (amplitude x gain from `log_scale`, max - baseline) is the floor a model must beat. On the derived
+  training file it matches the OF label to 0.474 % robust relative spread.
+* `full - scratch` is what pretraining buys. `probe` is representation quality.
+* The number measures agreement with the OF amplitude, not resolution.
+
+**Baselines on the real derived data** (`baselines --label-fraction 0.1`, run 2026-12-01; test split, 1,500 clean
+pulses; lower is better):
+
+| baseline | robust relative residual sigma | RMSE (floor 7025.1 ADC) |
+|---|---|---|
+| `reference` | 0.000 +- 0.000 % | 0.00 ADC |
+| `constant` | 54.872 +- 1.652 % | 6937.11 ADC |
+| `amplitude_gain` | 0.324 +- 0.010 % | 37.49 ADC |
+
+**Limits.**
+
+* The headline's statistical uncertainty on the test split is about 3 % of its value (1.166/sqrt(1500)).
+* The 1 % label regime has about 32 labels (3,500 clean pulses x 0.9 x 0.01).
+* It is agreement with the OF amplitude, not resolution. The OF label has its own error, and a model cannot be
+  scored below it.
+* Do not mix results from `benchmark_amplitude.json` with results from `benchmark.json`.
